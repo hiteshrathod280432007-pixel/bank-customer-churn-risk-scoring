@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+.env
+data/*.csv
+data/*.xlsx
+!data/README.md
+*.log
+.streamlit/secrets.toml
