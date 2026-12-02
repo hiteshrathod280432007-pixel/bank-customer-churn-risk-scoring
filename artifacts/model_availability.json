@@ -1,0 +1,12 @@
+{
+  "xgboost_available": true,
+  "xgboost_import_error": null,
+  "models_compared": [
+    "Logistic Regression",
+    "Decision Tree",
+    "Random Forest",
+    "Gradient Boosting",
+    "XGBoost",
+    "Majority baseline"
+  ]
+}
