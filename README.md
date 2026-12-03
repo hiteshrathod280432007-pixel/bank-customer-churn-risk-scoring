@@ -47,7 +47,7 @@ This is a classroom demonstration, not a production banking model. The file is a
 
 ## Submission assets and links
 
-- Research paper: `research/Research_Paper.pdf` and its editable Markdown source.
+- Research paper: [PDF](research/Research_Paper.pdf) and [editable Markdown](research/Research_Paper.md).
 - Project walkthrough: `videos/project_explanation_video.mp4` and its narration script.
 - Internship experience/feedback video: a fill-in script template is provided. Replace it with truthful personal details before recording or generating a narrated version.
 - GitHub and deployed-app URLs are not embedded here because they do not exist until the project is published from the student's account. Do not put the private customer CSV in a public repository.
