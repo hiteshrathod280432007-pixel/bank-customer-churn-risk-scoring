@@ -368,7 +368,7 @@ async function loadBenchmarkArtifacts() {
     const comparisonRows = parseCsv(comparisonText).records;
     const importanceRows = parseCsv(importanceText).records;
     renderBenchmarkArtifacts(metrics, comparisonRows, importanceRows);
-    status.textContent = "Benchmark figures loaded from this project's public result files. Your chosen CSV stays in this browser.";
+    status.textContent = "Benchmark figures loaded from this project's public result files (" + document.getElementById("test-accuracy").textContent + " accuracy). Your chosen CSV stays in this browser.";
   } catch {
     status.textContent = "Could not refresh the public benchmark files. The figures shown are the checked-in snapshot; your chosen CSV stays in this browser.";
   }
