@@ -269,7 +269,10 @@ function setText(id, value) {
 }
 
 function percent(value, digits = 1) {
-  return (value * 100).toFixed(digits) + "%";
+  const scaled = value * 100;
+  const factor = 10 ** digits;
+  const rounded = Math.round((scaled + Number.EPSILON * Math.max(1, Math.abs(scaled))) * factor) / factor;
+  return rounded.toFixed(digits) + "%";
 }
 
 function renderBenchmarkArtifacts(metrics, comparisonRows, importanceRows) {
