@@ -10,6 +10,13 @@ const qualityBody = document.querySelector("#quality-table tbody");
 const groupChart = document.getElementById("group-chart");
 let activeRows = [];
 let activeHeaders = [];
+let validationCutoff = 0.293;
+
+const MAX_CSV_FILE_BYTES = 10_000_000;
+const MAX_CSV_ROWS = 50_000;
+const MAX_CSV_COLUMNS = 100;
+const MAX_CSV_CELLS = 250_000;
+const MAX_CSV_CELL_CHARS = 5_000;
 
 const syntheticCsv = [
   "Exited,Age,Geography,IsActiveMember,NumOfProducts,CreditScore",
@@ -31,38 +38,63 @@ function parseCsv(text) {
   let row = [];
   let cell = "";
   let quoted = false;
+  const appendToCell = value => {
+    if (cell.length + value.length > MAX_CSV_CELL_CHARS) {
+      throw new Error("A CSV value is too long. Each field must be 5,000 characters or fewer.");
+    }
+    cell += value;
+  };
+  const finishCell = () => {
+    row.push(cell.replace(/\r$/, ""));
+    cell = "";
+    if (row.length > MAX_CSV_COLUMNS) {
+      throw new Error("This demo accepts up to 100 columns.");
+    }
+  };
+  const finishRow = () => {
+    finishCell();
+    if (row.some(value => value.trim() !== "")) {
+      grid.push(row);
+      if (grid.length > MAX_CSV_ROWS + 1) {
+        throw new Error("This demo accepts up to 50,000 data rows.");
+      }
+    }
+    row = [];
+  };
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i];
     if (quoted) {
       if (char === '"' && input[i + 1] === '"') {
-        cell += '"';
+        appendToCell('"');
         i += 1;
       } else if (char === '"') {
         quoted = false;
       } else {
-        cell += char;
+        appendToCell(char);
       }
     } else if (char === '"' && cell.length === 0) {
       quoted = true;
     } else if (char === ",") {
-      row.push(cell);
-      cell = "";
+      finishCell();
     } else if (char === "\n") {
-      row.push(cell.replace(/\r$/, ""));
-      if (row.some(value => value.trim() !== "")) grid.push(row);
-      row = [];
-      cell = "";
+      finishRow();
     } else {
-      cell += char;
+      appendToCell(char);
     }
   }
-  row.push(cell.replace(/\r$/, ""));
-  if (row.some(value => value.trim() !== "")) grid.push(row);
+  if (quoted) throw new Error("This CSV has an unclosed quoted field.");
+  finishRow();
   if (grid.length < 2) throw new Error("The CSV needs a header row and at least one data row.");
 
   const headers = grid[0].map((value, index) => value.trim() || "Field " + (index + 1));
+  if (new Set(headers.map(header => header.toLowerCase())).size !== headers.length) {
+    throw new Error("CSV column names must be unique.");
+  }
+  if ((grid.length - 1) * headers.length > MAX_CSV_CELLS) {
+    throw new Error("This demo accepts up to 250,000 data cells.");
+  }
   const records = grid.slice(1).map(values => {
-    const record = {};
+    const record = Object.create(null);
     headers.forEach((header, index) => { record[header] = (values[index] || "").trim(); });
     return record;
   });
@@ -193,7 +225,7 @@ function renderDataset() {
 fileInput.addEventListener("change", async event => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
-  if (file.size > 10000000) {
+  if (file.size > MAX_CSV_FILE_BYTES) {
     setStatus("This demo accepts CSV files up to 10 MB.", "error");
     return;
   }
@@ -225,6 +257,121 @@ targetSelect.addEventListener("change", () => {
 positiveSelect.addEventListener("change", renderDataset);
 groupSelect.addEventListener("change", renderDataset);
 
+function metricNumber(metrics, key) {
+  const value = Number(metrics[key]);
+  if (!Number.isFinite(value)) throw new Error("A benchmark metric is missing or invalid.");
+  return value;
+}
+
+function setText(id, value) {
+  const node = document.getElementById(id);
+  if (node) node.textContent = String(value);
+}
+
+function percent(value, digits = 1) {
+  return (value * 100).toFixed(digits) + "%";
+}
+
+function renderBenchmarkArtifacts(metrics, comparisonRows, importanceRows) {
+  validationCutoff = metricNumber(metrics, "threshold");
+  setText("heldout-roc-auc", metricNumber(metrics, "roc_auc").toFixed(3));
+  setText("true-negative", metricNumber(metrics, "true_negative").toLocaleString());
+  setText("false-positive", metricNumber(metrics, "false_positive").toLocaleString());
+  setText("false-negative", metricNumber(metrics, "false_negative").toLocaleString());
+  setText("true-positive", metricNumber(metrics, "true_positive").toLocaleString());
+  setText("selected-cutoff", percent(validationCutoff));
+  setText("validation-cutoff", percent(validationCutoff));
+  setText("dataset-rows", metricNumber(metrics, "dataset_rows").toLocaleString() + " rows");
+  setText("test-accuracy", percent(metricNumber(metrics, "accuracy")));
+  setText("test-recall", percent(metricNumber(metrics, "recall")));
+  setText("test-average-precision", percent(metricNumber(metrics, "pr_auc_average_precision")));
+  setText("data-split", ["train_rows", "validation_rows", "test_rows"].map(key =>
+    metricNumber(metrics, key).toLocaleString() + (key === "train_rows" ? " training rows" : key === "validation_rows" ? " validation rows" : " test rows")
+  ).join(", ") + ".");
+
+  const comparisonBody = document.getElementById("comparison-rows");
+  comparisonBody.replaceChildren();
+  comparisonRows.forEach(result => {
+    const score = Number(result.cv_roc_auc_mean);
+    if (!Number.isFinite(score) || !result.model) return;
+    const row = document.createElement("tr");
+    const model = document.createElement("th");
+    model.scope = "row";
+    model.textContent = result.model;
+    const value = document.createElement("td");
+    value.className = "comparison__value";
+    value.textContent = score.toFixed(3);
+    const barCell = document.createElement("td");
+    barCell.className = "comparison__bar";
+    const track = document.createElement("div");
+    track.className = "bar-track";
+    const fill = document.createElement("span");
+    fill.style.width = Math.max(0, Math.min(100, score * 100)) + "%";
+    track.append(fill);
+    barCell.append(track);
+    row.append(model, value, barCell);
+    comparisonBody.append(row);
+  });
+  if (!comparisonBody.children.length) throw new Error("The model comparison file has no usable rows.");
+
+  const validImportance = importanceRows.map(result => ({
+    feature: result.feature,
+    drop: Number(result.average_precision_drop_mean)
+  })).filter(result => result.feature && Number.isFinite(result.drop));
+  if (!validImportance.length) throw new Error("The permutation importance file has no usable rows.");
+  const maxDrop = Math.max(0, ...validImportance.map(result => result.drop));
+  const importanceList = document.getElementById("importance-list");
+  importanceList.replaceChildren();
+  validImportance.forEach(result => {
+    const row = document.createElement("div");
+    row.className = "importance-row";
+    const label = document.createElement("span");
+    label.textContent = result.feature;
+    const track = document.createElement("div");
+    track.className = "bar-track";
+    const fill = document.createElement("span");
+    fill.style.width = maxDrop > 0 ? Math.max(0, Math.min(100, result.drop / maxDrop * 100)) + "%" : "0%";
+    track.append(fill);
+    const value = document.createElement("strong");
+    value.textContent = (result.drop * 100).toFixed(1) + " pp";
+    row.append(label, track, value);
+    importanceList.append(row);
+  });
+  updateThreshold();
+}
+
+async function readSmallArtifact(response) {
+  if (!response.ok) throw new Error("A benchmark file could not be loaded.");
+  const declaredSize = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredSize) && declaredSize > 100_000) {
+    throw new Error("A benchmark file is larger than expected.");
+  }
+  const text = await response.text();
+  if (text.length > 100_000) throw new Error("A benchmark file is larger than expected.");
+  return text;
+}
+
+async function loadBenchmarkArtifacts() {
+  const status = document.getElementById("benchmark-status");
+  try {
+    const base = new URL("../artifacts/", window.location.href);
+    const responses = await Promise.all([
+      fetch(new URL("model_metrics.json", base), { credentials: "omit", mode: "same-origin" }),
+      fetch(new URL("model_comparison_cv.csv", base), { credentials: "omit", mode: "same-origin" }),
+      fetch(new URL("permutation_importance.csv", base), { credentials: "omit", mode: "same-origin" })
+    ]);
+    const [metricsText, comparisonText, importanceText] = await Promise.all(responses.map(readSmallArtifact));
+    const metrics = JSON.parse(metricsText);
+    const comparisonRows = parseCsv(comparisonText).records;
+    const importanceRows = parseCsv(importanceText).records;
+    renderBenchmarkArtifacts(metrics, comparisonRows, importanceRows);
+    status.textContent = "Benchmark figures loaded from this project's public result files. Your chosen CSV stays in this browser.";
+  } catch {
+    status.textContent = "Could not refresh the public benchmark files. The figures shown are the checked-in snapshot; your chosen CSV stays in this browser.";
+  }
+}
+loadBenchmarkArtifacts();
+
 const probability = document.getElementById("probability");
 function updateThreshold() {
   const value = Number(probability.value);
@@ -233,7 +380,7 @@ function updateThreshold() {
   if (value < 10) band = "Low";
   else if (value < 20) band = "Watch";
   else if (value < 40) band = "Elevated";
-  const atCutoff = value >= 29.3;
+  const atCutoff = value >= validationCutoff * 100;
   document.getElementById("probability-value").textContent = value + "%";
   document.getElementById("risk-band").textContent = band;
   document.getElementById("risk-flag").textContent = atCutoff ? "At or above the validation cutoff." : "Below the validation cutoff.";
